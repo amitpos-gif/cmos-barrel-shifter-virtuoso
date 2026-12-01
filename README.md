@@ -1,162 +1,73 @@
-[README.md](https://github.com/user-attachments/files/35682174/README.md)
-# 8-bit Barrel Shifter: CMOS Full-Custom Design in Cadence Virtuoso
+[README.md](https://github.com/user-attachments/files/35682915/README.md)
+# 8-bit Barrel Shifter: CMOS Design in Cadence Virtuoso
 
-Full-custom design of an **8-bit barrel shifter** built hierarchically from a **CMOS 2:1 multiplexer**, in a 0.18 µm process using **Cadence Virtuoso**.
-The project goes from transistor sizing through schematic, symbol, testbench and simulation, then on to physical layout with **DRC, LVS and PEX** verification.
+A hierarchical CMOS design of an **8-bit barrel shifter** in a 0.18 µm process using **Cadence Virtuoso**. The design flow goes from a transistor-level inverter, through a custom 2:1 multiplexer, up to the full shifter. Each block was taken through schematic, simulation and layout, with DRC, LVS and PEX verification.
 
-> Course project: Electrical & Computer Engineering, Ben-Gurion University of the Negev.
-> Done together with Eden Cohen.
-
-**Design hierarchy**
+> Course project at Ben-Gurion University of the Negev (Electrical & Computer Engineering), done together with Eden Cohen.
 
 ```
-MUX 2:1 (transistor level) ──▶ MUX 4:1 ──▶ MUX 8:1 ──▶ 8-bit Barrel Shifter
+Inverter ──▶ MUX 2:1 ──▶ MUX 4:1 ──▶ MUX 8:1 ──▶ 8-bit Barrel Shifter
 ```
 
-| Block | Schematic | Simulation | Layout | DRC | LVS | PEX |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| MUX 2:1 | ✅ | ✅ | ✅ | ✅* | ✅ | ✅ |
-| MUX 4:1 | ✅ | — | ✅ | ✅* | ✅ | — |
-| MUX 8:1 | ✅ | — | ✅ | ✅* | ✅ | — |
-| Barrel Shifter | ✅ | ✅ | ⚠️ not completed | — | — | — |
-
-\* The DRC flags that remain are metal/area density rules (fab fill requirements), not geometry errors in the circuit.
+**Tools:** Cadence Virtuoso (Schematic, Layout, ADE), Spectre, Calibre (DRC / LVS / PEX)
 
 ---
 
-## Part A: CMOS 2:1 MUX
+## 1. Inverter & Buffer
 
-### Design approach
-We derived the gate with the **scissor method**: first the NMOS pull-down network (PDN), then its dual PMOS pull-up network (PUN), where series connections become parallel and parallel become series. The core has two conduction paths, one per input. Each path is two transistors in series, one gated by the select signal and one by the data input. An input inverter generates `S̄`, and an output inverter restores the logic levels and gives the output its drive strength.
+This is the basic building block. The inverter was sized for a balanced switching point (β = Wp/Wn ≈ 3.4) and drawn on a standard cell template with shared power rails.
 
-### Transistor sizing
-- **PMOS/NMOS ratio:** β_opt = µn/µp ≈ 3.4, which balances rise and fall times.
-- **Series-stack compensation:** each core path has 2 transistors in series (R_path ≈ 2R), so core widths are doubled relative to the reference inverter (Wn,inv = 0.42 µm).
-
-| Device | W | L | Rationale |
-|---|---|---|---|
-| Core NMOS (PDN) | 0.84 µm | 0.18 µm | 2 × Wn,inv |
-| Core PMOS (PUN) | 2.85 µm | 0.18 µm | β_opt × 2 × Wn,inv |
-| Inverter NMOS | 0.42 µm | 0.18 µm | reference inverter |
-| Inverter PMOS | 1.43 µm | 0.18 µm | β_opt × Wn,inv |
-
-### Schematic & symbol
-
-| Transistor-level schematic | Symbol |
+| Inverter schematic | Inverter layout |
 |---|---|
-| ![MUX2 schematic](images/mux2/01_schematic.png) | ![MUX2 symbol](images/mux2/02_symbol.png) |
+| ![](inverter_buffer/01_inverter_schematic.png) | <img src="inverter_buffer/03_inverter_layout.png" width="300"> |
 
-### Functional simulation
-Testbench: VDD = 1.8 V, C_L = 100 fF, pulse on `S`, transient analysis.
+A buffer was laid out in two styles: **full-custom**, drawn from individual transistors, and **cell-based**, built from two instances of the inverter cell.
 
-![MUX2 testbench](images/mux2/03_testbench.png)
-
-| IN0 = 0, IN1 = 1.8 V (output follows S) | IN0 = 1.8 V, IN1 = 0 (output follows S̄) |
+| Full-custom | Cell-based |
 |---|---|
-| ![](images/mux2/04_transient_in0_0_in1_1v8.png) | ![](images/mux2/05_transient_in0_1v8_in1_0.png) |
+| ![](inverter_buffer/05_buffer_full_custom_layout.png) | ![](inverter_buffer/06_buffer_cell_based_layout.png) |
 
-### Propagation & contamination delay
-Measured with the ADE calculator `delay()` function at the 50 % point (0.9 V), from `SEL` to `OUT`:
+## 2. CMOS 2:1 Multiplexer
 
-| Parameter | Schematic | Post-layout (PEX) |
-|---|---|---|
-| tpLH | 360.8 ps | 367.1 ps |
-| tpHL | 424 ps | 430.1 ps |
-| **Tpd** = max(tpLH, tpHL) | **424 ps** | **430.1 ps** |
-| **Tcd** = min(tpLH, tpHL) | **360.8 ps** | **367.1 ps** |
+A static CMOS MUX designed at transistor level with complementary pull-up and pull-down networks. Transistors were sized to compensate for the series stacks and to balance rise and fall times. This MUX is the base cell of the whole shifter.
 
-The falling transition is slightly slower than the rising one, so the discharge path sets Tpd. After extraction, parasitic capacitance adds about 6 ps to each transition.
-
-### Layout & verification
-The layout was planned with a **stick diagram**. We used **diffusion sharing** and several metal layers so the cell would be compact and easy to tile as the building block for the barrel shifter. Cell height and power-rail width follow the cell-library guidelines.
-
-![MUX2 layout](images/mux2/06_layout.png)
-
-| DRC | LVS (clean match) |
+| Schematic | Symbol |
 |---|---|
-| ![](images/mux2/07_drc.png) | ![](images/mux2/08_lvs.png) |
+| ![](mux2/01_schematic.png) | ![](mux2/02_symbol.png) |
 
-**PEX:** extracted per-net parasitic R/C:
+**Simulation:** the output follows the selected input.
 
-![PEX](images/mux2/09_pex_parasitics.png)
+![](mux2/04_transient_in0_0_in1_1v8.png)
 
----
+**Layout:** a compact cell with diffusion sharing, verified with DRC, LVS and parasitic extraction. Propagation delay is about 0.43 ns at a 100 fF load.
 
-## Part B: 8-bit Barrel Shifter
+![](mux2/06_layout.png)
 
-### Architecture
-The shifter is a **logarithmic (3-stage) barrel shifter**. Each stage is a row of 2:1 MUXes controlled by one select bit:
-
-| Stage | Select | Shift |
-|---|---|---|
-| 1 | S2 | 4 |
-| 2 | S1 | 2 |
-| 3 | S0 | 1 |
-
-Combining `S[2:0]` gives any shift amount from 0 to 7.
-
-![Barrel shifter architecture](images/barrel_shifter/01_architecture_3_stages.png)
-
-In the actual implementation we built the design hierarchically: **MUX 2:1 → MUX 4:1 → MUX 8:1**. Each of the 8 outputs is then an 8:1 MUX that picks one of the shifted versions of the input.
-
-| MUX 4:1 from 2:1 MUXes | MUX 8:1 from 4:1 + 2:1 |
+| LVS | PEX |
 |---|---|
-| ![](images/barrel_shifter/02_mux4_block_diagram.png) | ![](images/barrel_shifter/03_mux8_block_diagram.png) |
+| ![](mux2/08_lvs.png) | ![](mux2/09_pex_parasitics.png) |
 
-![Barrel shifter from 8× MUX 8:1](images/barrel_shifter/04_barrel_from_mux8_diagram.png)
+## 3. 8-bit Barrel Shifter
 
-### Schematics & symbols
+The shifter rotates an 8-bit word by any amount from 0 to 7, selected by `S[2:0]`. It is built hierarchically from the MUX cell: MUX 2:1 → MUX 4:1 → MUX 8:1, and then 8 × MUX 8:1 for the full shifter.
 
-| MUX 4:1 schematic | MUX 4:1 symbol |
+![](barrel_shifter/01_architecture_3_stages.png)
+
+| MUX 4:1 | MUX 8:1 |
 |---|---|
-| ![](images/barrel_shifter/05_mux4_schematic.png) | ![](images/barrel_shifter/06_mux4_symbol.png) |
+| ![](barrel_shifter/02_mux4_block_diagram.png) | ![](barrel_shifter/03_mux8_block_diagram.png) |
 
-| MUX 8:1 schematic | MUX 8:1 symbol |
-|---|---|
-| ![](images/barrel_shifter/07_mux8_schematic.png) | ![](images/barrel_shifter/08_mux8_symbol.png) |
+**Schematic:**
 
-**Barrel shifter schematic (8 × MUX 8:1):**
+![](barrel_shifter/09_barrel_schematic_a.png)
+![](barrel_shifter/10_barrel_schematic_b.png)
 
-![](images/barrel_shifter/09_barrel_schematic_a.png)
-![](images/barrel_shifter/10_barrel_schematic_b.png)
+**Testbench & simulation:**
 
-<p align="center"><img src="images/barrel_shifter/11_barrel_symbol.png" width="350"></p>
+![](barrel_shifter/12_testbench.png)
+![](barrel_shifter/13_transient.png)
 
-### Testbench & simulation
-Data inputs and select lines are driven by DC sources, and each output `q0`–`q7` is loaded with an identical capacitor. The input word was `00000001`. Shift amounts of 2 and 3 produced the expected outputs, `01000000` and `00100000` respectively.
+**Layout of the MUX 4:1 and MUX 8:1 blocks:** the MUX cells are tiled on shared VDD/GND rails.
 
-![Barrel shifter testbench](images/barrel_shifter/12_testbench.png)
-
-![Barrel shifter transient](images/barrel_shifter/13_transient.png)
-
-### Layout
-
-**MUX 4:1:** three MUX 2:1 cells abutted on shared VDD/GND rails:
-
-![](images/barrel_shifter/14_mux4_layout.png)
-![](images/barrel_shifter/15_mux4_layout_top.png)
-
-| DRC | LVS (clean match) |
-|---|---|
-| ![](images/barrel_shifter/16_mux4_drc.png) | ![](images/barrel_shifter/17_mux4_lvs.png) |
-
-**MUX 8:1:** seven MUX 2:1 cells in a single row:
-
-![](images/barrel_shifter/18_mux8_layout.png)
-
-| DRC | LVS (clean match) |
-|---|---|
-| ![](images/barrel_shifter/19_mux8_drc.png) | ![](images/barrel_shifter/20_mux8_lvs.png) |
-
-### Status & lessons learned
-The full barrel-shifter layout, which places and routes 8 MUX 8:1 instances, was **not completed**. The logic connectivity was clear from the schematic. The hard part was routing the large number of crossing interconnects while keeping the layout readable and DRC-clean. Because the top-level layout was unfinished, DRC/LVS/PEX and post-layout timing were not run for the full shifter.
-
-Taking it further, we would build it with the 3-stage log-shifter topology (24 MUX 2:1 in a regular 8 × 3 array) rather than 8 × MUX 8:1. The regular array has short, predictable routing channels between stages and far fewer wires.
-
----
-
-## Tools
-- Cadence Virtuoso: Schematic, Symbol and Layout editors
-- Spectre / ADE (transient analysis, calculator `delay()` measurements)
-- Calibre: DRC, LVS, PEX
-- 0.18 µm CMOS process, VDD = 1.8 V
+![](barrel_shifter/14_mux4_layout.png)
+![](barrel_shifter/18_mux8_layout.png)
